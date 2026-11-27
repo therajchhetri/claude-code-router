@@ -25,6 +25,9 @@ import {
   fennoProviderPreset
 } from "@ccr/core/providers/presets/fenno/index.ts";
 import {
+  geminiProviderPreset
+} from "@ccr/core/providers/presets/gemini/index.ts";
+import {
   infistarAiProviderPreset
 } from "@ccr/core/providers/presets/infistar-ai/index.ts";
 import {
@@ -38,6 +41,7 @@ import {
   openCodeGoProviderPreset
 } from "@ccr/core/providers/presets/opencode-go/index.ts";
 import {
+  findProviderPresetByBaseUrl,
   providerPresets
 } from "@ccr/core/providers/presets/index.ts";
 import {
@@ -391,4 +395,31 @@ test("provider API key safety does not block official-looking keys on third-part
     }),
     undefined
   );
+});
+
+test("#1663 Gemini preset leaves Google's OpenAI-compatible endpoint as a custom provider", () => {
+  const host = "https://generativelanguage.googleapis.com";
+  for (const url of [`${host}/v1beta/openai`, `${host}/v1beta/openai/`, `${host}/v1beta/openai/chat/completions`, `${host}/V1beta/OpenAI`]) {
+    assert.equal(providerPresetMatchesBaseUrl(geminiProviderPreset, url), false, url);
+    assert.equal(findProviderPresetByBaseUrl(url), undefined, url);
+  }
+  for (const url of [host, `${host}/`, `${host}/v1beta`, `${host}/v1beta/models`]) {
+    assert.equal(providerPresetMatchesBaseUrl(geminiProviderPreset, url), true, url);
+    assert.equal(findProviderPresetByBaseUrl(url)?.id, "gemini", url);
+  }
+});
+
+test("#1663 excludedPathPrefixes only excludes whole path segments", () => {
+  const preset = {
+    endpoints: [{ baseUrl: "https://api.example.test", excludedPathPrefixes: ["/v1beta/openai"], protocols: ["gemini_generate_content"] }],
+    id: "example",
+    name: "Example"
+  };
+  for (const url of ["https://api.example.test/v1beta/openai", "https://api.example.test/v1beta/openai/v1"]) {
+    assert.equal(providerPresetMatchesBaseUrl(preset, url), false, url);
+  }
+  for (const url of ["https://api.example.test/v1beta/openaix", "https://api.example.test/v1beta", "https://api.example.test/other/v1beta/openai"]) {
+    assert.equal(providerPresetMatchesBaseUrl(preset, url), true, url);
+  }
+  assert.equal(findProviderPresetByBaseUrlInList([preset], "https://api.example.test/v1beta/openai/"), undefined);
 });

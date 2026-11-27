@@ -36,6 +36,20 @@ test("provider model catalog maps preset aliases to models.json defaults", () =>
   assert.equal(metadata?.capabilities?.imageInput, true);
 });
 
+test("#1663 Google's OpenAI-compatible endpoint still resolves to the google catalog", () => {
+  const catalog = getProviderCatalogModels({
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    name: "GeminiOpenAI"
+  });
+  const metadata = catalog.modelMetadata?.["gemini-2.5-pro"];
+
+  assert.equal(catalog.provider, "google");
+  // Resolved by the preset id, not by a name/host token that can tie with the openai catalog.
+  assert.equal(catalog.matchedBy, "provider-id");
+  assert.ok(catalog.models.includes("gemini-2.5-pro"));
+  assert.ok((metadata?.contextWindow ?? 0) > 0);
+});
+
 test("provider model catalog exposes reasoning, web search, and image presets", () => {
   const catalog = getProviderCatalogModels({ providerPresetId: "openai" });
   const metadata = catalog.modelMetadata?.["gpt-5"];

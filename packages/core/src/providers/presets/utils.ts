@@ -62,7 +62,7 @@ export function providerApiKeySafetyIssueInList(
 }
 
 export function providerPresetMatchesBaseUrl(preset: ProviderPreset, baseUrl: string): boolean {
-  return preset.endpoints.some((endpoint) => providerEndpointMatchesBaseUrl(endpoint.baseUrl, baseUrl));
+  return preset.endpoints.some((endpoint) => providerEndpointMatchesBaseUrl(endpoint, baseUrl));
 }
 
 export function providerEndpointCanReceiveProviderApiKeyInList(
@@ -110,8 +110,8 @@ function providerPresetIdentityMatchScore(preset: ProviderPreset, normalizedName
   }));
 }
 
-function providerEndpointMatchesBaseUrl(endpointBaseUrl: string, baseUrl: string): boolean {
-  const endpoint = parseProviderPresetUrl(endpointBaseUrl);
+function providerEndpointMatchesBaseUrl(presetEndpoint: ProviderPresetEndpoint, baseUrl: string): boolean {
+  const endpoint = parseProviderPresetUrl(presetEndpoint.baseUrl);
   const candidate = parseProviderPresetUrl(baseUrl);
   if (!endpoint || !candidate) {
     return false;
@@ -122,6 +122,15 @@ function providerEndpointMatchesBaseUrl(endpointBaseUrl: string, baseUrl: string
 
   const endpointPath = normalizeProviderPresetPath(endpoint.pathname);
   const candidatePath = normalizeProviderPresetPath(candidate.pathname);
+  const lowerCandidatePath = candidatePath.toLowerCase();
+  const excluded = (presetEndpoint.excludedPathPrefixes ?? []).some((prefix) => {
+    const lowerPrefix = normalizeProviderPresetPath(prefix).toLowerCase();
+    return lowerCandidatePath === lowerPrefix || lowerCandidatePath.startsWith(`${lowerPrefix}/`);
+  });
+  if (excluded) {
+    return false;
+  }
+
   return endpointPath === "/" ||
     candidatePath === "/" ||
     candidatePath === endpointPath ||

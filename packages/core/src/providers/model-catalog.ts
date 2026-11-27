@@ -134,7 +134,7 @@ function providerCatalogModelOverride(request: ProviderCatalogModelsRequest): Ca
     };
   }
 
-  const baseUrlPresetId = request.baseUrl ? findProviderPresetByBaseUrl(request.baseUrl)?.id ?? "" : "";
+  const baseUrlPresetId = request.baseUrl ? catalogPresetIdForBaseUrl(request.baseUrl) : "";
   const baseUrlOverride = presetCatalogModelOverrides[baseUrlPresetId];
   if (baseUrlOverride) {
     return {
@@ -534,10 +534,19 @@ function catalogProviderMatch(
   return undefined;
 }
 
+function catalogPresetIdForBaseUrl(baseUrl: string): string {
+  const presetId = findProviderPresetByBaseUrl(baseUrl)?.id;
+  if (presetId) {
+    return presetId;
+  }
+  // Google's OpenAI-compatible endpoint stays a custom provider (#1663) but still serves Google's models.
+  return providerApiHost(baseUrl) === "generativelanguage.googleapis.com" ? "gemini" : "";
+}
+
 function explicitProviderLookupTokens(request: ProviderCatalogModelsRequest): string[] {
   const presetIds = uniqueStrings([
     request.providerPresetId?.trim() || "",
-    request.baseUrl ? findProviderPresetByBaseUrl(request.baseUrl)?.id ?? "" : ""
+    request.baseUrl ? catalogPresetIdForBaseUrl(request.baseUrl) : ""
   ]);
   const presetProviderIds = uniqueStrings(presetIds.flatMap((presetId) => presetCatalogProviderIds[presetId] ?? []));
   const presetTokens = presetProviderIds.length > 0 ? presetProviderIds : presetIds.flatMap((presetId) => {

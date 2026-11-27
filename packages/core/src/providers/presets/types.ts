@@ -2,6 +2,7 @@ import type { GatewayProviderProtocol, ProviderAccountConfig } from "@ccr/core/c
 
 export type ProviderPresetEndpoint = {
   baseUrl: string;
+  excludedPathPrefixes?: string[];
   label?: string;
   protocols: GatewayProviderProtocol[];
   websiteUrl?: string;

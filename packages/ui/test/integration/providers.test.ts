@@ -29,6 +29,7 @@ import {
   providerAccountConnectorsTextWithNewApiUserBalanceTemplate,
   providerAutoFetchKnownModelsForSave,
   parseProviderAccountDraft,
+  presetCapabilitiesFromDraft,
   parseProviderExtraJsonDraft,
   providerBrowserConnectorFromDraft,
   providerGlobalBaseUrlForProbe,
@@ -103,6 +104,53 @@ test("custom providers probe generic image and video generation protocols", () =
     "openai_image_generations",
     "openai_video_generations"
   ]);
+});
+
+test("#1663 reopening a custom Gemini OpenAI-compatible provider keeps it custom on save", () => {
+  setProviderPresets([geminiProviderPreset]);
+  const baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai";
+  const capabilities = [{ baseUrl, source: "detected" as const, type: "openai_chat_completions" as const }];
+  const provider = {
+    api_base_url: baseUrl,
+    api_key: "test-key",
+    capabilities,
+    models: ["gemini-2.5-flash"],
+    name: "GeminiOpenAI",
+    type: "openai_chat_completions"
+  };
+
+  const draft = createProviderDraftFromProvider(provider);
+
+  assert.equal(draft.presetId, customProviderPresetId);
+  assert.equal(draft.baseUrl, baseUrl);
+  assert.deepEqual(presetCapabilitiesFromDraft(draft), []);
+
+  const saved = providerCapabilitiesForSave(
+    providerCapabilitiesForProtocols(draft.baseUrl, ["openai_chat_completions"], undefined, presetCapabilitiesFromDraft(draft)),
+    draft.capabilities,
+    baseUrl,
+    draft.baseUrl
+  );
+  assert.deepEqual(saved.map((item) => [item.baseUrl, item.type]), [[baseUrl, "openai_chat_completions"]]);
+});
+
+test("#1663 a native Gemini provider at the bare host still reopens as the gemini preset", () => {
+  setProviderPresets([geminiProviderPreset]);
+  const baseUrl = "https://generativelanguage.googleapis.com";
+
+  const draft = createProviderDraftFromProvider({
+    api_base_url: baseUrl,
+    api_key: "test-key",
+    models: ["gemini-2.5-flash"],
+    name: "Gemini",
+    type: "gemini_generate_content"
+  });
+
+  assert.equal(draft.presetId, "gemini");
+  assert.deepEqual(
+    presetCapabilitiesFromDraft(draft).map((item) => [item.baseUrl, item.type]),
+    [[baseUrl, "gemini_generate_content"], [baseUrl, "gemini_interactions"]]
+  );
 });
 
 test("provider save drops capabilities from the previous base URL", () => {

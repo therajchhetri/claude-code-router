@@ -6,6 +6,8 @@ export const geminiProviderPreset: ProviderPreset = {
   endpoints: [
     {
       baseUrl: "https://generativelanguage.googleapis.com",
+      // Google's OpenAI-compatible endpoint should stay a custom provider.
+      excludedPathPrefixes: ["/v1beta/openai"],
       protocols: ["gemini_generate_content", "gemini_interactions"]
     }
   ],
