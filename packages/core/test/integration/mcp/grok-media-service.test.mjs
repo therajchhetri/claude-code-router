@@ -199,7 +199,7 @@ test("media gateway errors expose the concrete failed provider attempt", async (
   );
 });
 
-test("media gateway sanitizes target model header while preserving unicode body model", async (t) => {
+test("media gateway omits target model header for non-header-safe models and preserves the unicode body model", async (t) => {
   const rawModel = "「中文模型」image-model";
   let requestBody;
   let targetModelHeader;
@@ -230,8 +230,43 @@ test("media gateway sanitizes target model header while preserving unicode body 
     signal: new AbortController().signal
   });
 
-  assert.equal(targetModelHeader, "image-model");
+  assert.equal(targetModelHeader, undefined);
   assert.equal(requestBody.model, rawModel);
+});
+
+test("media gateway still sends the target model header for header-safe models", async (t) => {
+  const model = "image-model";
+  let requestBody;
+  let targetModelHeader;
+  const server = createServer(async (request, response) => {
+    if (request.method === "POST" && request.url === "/v1/images/generations") {
+      targetModelHeader = request.headers["x-target-model"];
+      requestBody = JSON.parse((await consume(request)).toString("utf8"));
+      json(response, { data: [{ url: "https://media.example/artifact.png" }] });
+      return;
+    }
+    response.writeHead(404).end();
+  });
+  if (!await listenOrSkip(t, server)) return;
+  await waitForTcpListener(server);
+  t.after(() => server.close());
+
+  const executor = new GatewayMediaExecutor({
+    model,
+    protocol: "openai_image_generations",
+    providerBaseUrl: "https://media.example/v1",
+    providerName: "Ascii Media Provider",
+    providerSelector: "ascii-media::openai_image_generations"
+  }, { baseUrl: baseUrl(server) });
+
+  await executor.imageGenerate({ prompt: "A blue cup" }, {
+    job: { id: "ascii-model-header-test" },
+    onRemoteRequestId() {},
+    signal: new AbortController().signal
+  });
+
+  assert.equal(targetModelHeader, model);
+  assert.equal(requestBody.model, model);
 });
 
 test("implicit media input roots reject the filesystem root and home directory", () => {

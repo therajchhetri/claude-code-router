@@ -193,7 +193,8 @@ export class GatewayMediaExecutor {
         : {}),
       ...(jsonBody ? { "content-type": "application/json" } : {}),
       ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}),
-      "x-target-model": sanitizeHeaderValue(this.target.model),
+      // The gateway prefers this header over body.model, so a sanitized (mangled) name would misroute.
+      ...(sanitizeHeaderValue(this.target.model) === this.target.model ? { "x-target-model": this.target.model } : {}),
       "x-target-provider": this.target.providerSelector
     };
   }

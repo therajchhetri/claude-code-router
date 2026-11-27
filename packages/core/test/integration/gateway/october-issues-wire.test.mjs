@@ -9,6 +9,8 @@ import { createDefaultAppConfig } from "@ccr/core/config/default-config.ts";
 import { compileCoreGatewayConfig } from "@ccr/core/gateway/core-runtime/config-compiler.ts";
 import { ClaudeCodeRouterPlugin } from "@ccr/core/gateway/claude-code-router-plugin.ts";
 import { GatewayRequestPipeline } from "@ccr/core/gateway/request/pipeline.ts";
+import { GatewayMediaExecutor } from "@ccr/core/media/executors.ts";
+import { resolveProviderMediaTarget } from "@ccr/core/media/service.ts";
 import { closeRequestLogRuntime, flushRequestLogRuntime, requestLogRuntime } from "@ccr/core/observability/request-log-store.ts";
 
 import { gatewayService } from "@ccr/core/gateway/application/gateway-service.ts";
@@ -286,6 +288,71 @@ test("Codex native image requests use the selected provider and model through bo
       }
     }
   } finally {
+    await close(upstream);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("#1674 media executor reaches the real gateway with a non-ASCII image model id", { skip, timeout: 30000 }, async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "ccr-media-unicode-model-"));
+  const model = "「中文模型」image-model";
+  const calls = [];
+  const upstream = createServer(async (req, res) => {
+    const body = await readJson(req);
+    calls.push({ path: req.url, model: body.model });
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ created: 1, data: [{ url: "https://media.example/artifact.png" }] }));
+  });
+  let gateway;
+  try {
+    const url = await listen(upstream);
+    const config = createDefaultAppConfig();
+    config.Providers = [{
+      name: "Unicode Image", models: [model], api_key: "test",
+      capabilities: [{ type: "openai_image_generations", source: "manual", baseUrl: `${url}/v1` }]
+    }];
+    const compiled = await compileCoreGatewayConfig(config, "trace", "billing", "auth");
+    gateway = await startGateway(root, { providers: compiled.providers });
+    const target = resolveProviderMediaTarget(config, `Unicode Image/${model}`, "image-generate");
+    assert.equal(target.model, model);
+    const executor = new GatewayMediaExecutor(target, { baseUrl: gateway.url });
+    const result = await executor.imageGenerate({ prompt: "A blue cup" }, { job: { id: "unicode-model-e2e" }, onRemoteRequestId() {}, signal: new AbortController().signal });
+    assert.equal(result.remoteUrl, "https://media.example/artifact.png");
+    assert.deepEqual(calls, [{ path: "/v1/images/generations", model }]);
+  } finally {
+    if (gateway) await stopGateway(gateway);
+    await close(upstream);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("#1674 media executor creates and polls a video through the real gateway with a non-ASCII model id", { skip, timeout: 30000 }, async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "ccr-media-unicode-video-"));
+  const model = "「中文模型」video-model";
+  const calls = [];
+  const upstream = createServer(async (req, res) => {
+    const body = req.method === "POST" ? await readJson(req) : undefined;
+    calls.push({ method: req.method, path: req.url, model: body?.model });
+    const status = req.method === "POST" ? "queued" : "completed";
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: "video_1", object: "video", status }));
+  });
+  let gateway;
+  try {
+    const url = await listen(upstream);
+    const config = createDefaultAppConfig();
+    config.Providers = [{
+      name: "Unicode Video", models: [model], api_key: "test",
+      capabilities: [{ type: "openai_video_generations", source: "manual", baseUrl: `${url}/v1` }]
+    }];
+    const compiled = await compileCoreGatewayConfig(config, "trace", "billing", "auth");
+    gateway = await startGateway(root, { providers: compiled.providers, media: { publicBaseUrl: "http://127.0.0.1:1" } });
+    const target = resolveProviderMediaTarget(config, `Unicode Video/${model}`, "video-generate");
+    const executor = new GatewayMediaExecutor(target, { baseUrl: gateway.url });
+    const result = await executor.videoGenerate({ aspectRatio: "16:9", duration: 4, images: [], prompt: "A blue cup", resolution: "720p" }, { job: { id: "unicode-video-e2e" }, onRemoteRequestId() {}, signal: new AbortController().signal });
+    // The gateway signs the upstream id and rewrites the artifact URL to its own media.publicBaseUrl content route.
+    assert.match(result.remoteUrl, /^http:\/\/127\.0\.0\.1:1\/v1\/videos\/.+\/content$/);
+    assert.deepEqual(calls, [{ method: "POST", path: "/v1/videos", model }, { method: "GET", path: "/v1/videos/video_1", model: undefined }]);
+  } finally {
+    if (gateway) await stopGateway(gateway);
     await close(upstream);
     rmSync(root, { recursive: true, force: true });
   }
