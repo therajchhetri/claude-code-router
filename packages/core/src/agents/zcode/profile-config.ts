@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { isGatewayProviderEnabled, type AppConfig, type ProfileConfig } from "@ccr/core/contracts/app";
 import { normalizeRouteSelector } from "@ccr/core/gateway/claude-code-router-plugin";
-import { buildZcodeModelCatalog } from "@ccr/core/agents/zcode/model-catalog";
+import { buildZcodeModelCatalog, zcodeModelMaxOutputTokens } from "@ccr/core/agents/zcode/model-catalog";
 import { profileAllowedModels } from "@ccr/core/profiles/model-allowlist";
 
 export type ZcodeProfileConfigWriteResult = {
@@ -17,6 +17,7 @@ type ZcodeGatewayConfigValues = {
   baseUrl: string;
   model: string;
   modelContextWindows: Record<string, number>;
+  modelMaxOutputTokens: Record<string, number>;
   providerId: string;
   providerName: string;
   token: string;
@@ -62,6 +63,7 @@ export function writeZcodeGatewayConfig(
       item.slug,
       positiveNumber(item.context_window) ?? defaultZcodeContextWindow
     ])),
+    modelMaxOutputTokens: zcodeModelMaxOutputTokens(config, modelCatalog.models.map((item) => item.slug)),
     models: modelCatalog.models.map((item) => item.slug),
     providerId,
     providerName: profile.providerName?.trim() || "Claude Code Router",
@@ -127,7 +129,7 @@ function zcodeConfigProvider(values: ZcodeGatewayConfigValues): Record<string, u
     },
     models: Object.fromEntries(uniqueStrings(values.models).map((model) => [
       model,
-      zcodeModelConfig(model, values.modelContextWindows[model])
+      zcodeModelConfig(model, values.modelContextWindows[model], values.modelMaxOutputTokens[model])
     ]))
   };
 }
@@ -156,13 +158,17 @@ function buildZcodeV2ModelCache(source: Record<string, unknown>, values: ZcodeGa
   };
 }
 
-function zcodeModelConfig(model: string, contextWindow: number | undefined): Record<string, unknown> {
+function zcodeModelConfig(
+  model: string,
+  contextWindow: number | undefined,
+  maxOutputTokens: number | undefined
+): Record<string, unknown> {
   return {
     id: model,
     name: model,
     limit: {
       context: contextWindow ?? defaultZcodeContextWindow,
-      output: defaultZcodeMaxOutputTokens
+      output: maxOutputTokens ?? defaultZcodeMaxOutputTokens
     },
     modalities: {
       input: ["text", "image"],
@@ -198,14 +204,19 @@ function zcodeV2ModelCacheProvider(
     defaultKind: "anthropic",
     models: uniqueStrings(values.models).map((model) => zcodeV2ModelCacheModel(
       model,
-      values.modelContextWindows[model]
+      values.modelContextWindows[model],
+      values.modelMaxOutputTokens[model]
     )),
     createdAt: positiveNumber(previousProvider?.createdAt) ?? now,
     updatedAt: now
   };
 }
 
-function zcodeV2ModelCacheModel(model: string, contextWindow: number | undefined): Record<string, unknown> {
+function zcodeV2ModelCacheModel(
+  model: string,
+  contextWindow: number | undefined,
+  maxOutputTokens: number | undefined
+): Record<string, unknown> {
   return {
     id: model,
     name: model,
@@ -216,7 +227,7 @@ function zcodeV2ModelCacheModel(model: string, contextWindow: number | undefined
       output: ["text"]
     },
     contextWindow: contextWindow ?? defaultZcodeContextWindow,
-    maxOutputTokens: defaultZcodeMaxOutputTokens,
+    maxOutputTokens: maxOutputTokens ?? defaultZcodeMaxOutputTokens,
     supportsStructuredOutput: true,
     supportsTools: true
   };
