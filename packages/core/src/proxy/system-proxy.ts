@@ -268,8 +268,8 @@ export function customUpstreamProxyFromConfig(upstream: ProxyRuntimeConfig["upst
   if (upstream?.mode !== "custom") {
     return undefined;
   }
-  const host = normalizeCustomProxyServer(upstream.custom.server);
-  const port = upstream.custom.port;
+  const { host, port: serverPort } = parseCustomProxyServer(upstream.custom.server);
+  const port = serverPort ?? upstream.custom.port;
   if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
     return undefined;
   }
@@ -328,20 +328,30 @@ function parseManagedEndpoint(endpoint: string): ManagedProxyEndpoint {
   };
 }
 
-function normalizeCustomProxyServer(server: string): string {
+function parseCustomProxyServer(server: string): { host: string; port?: number } {
   const trimmed = server.trim();
   if (!trimmed) {
-    return "";
+    return { host: "" };
   }
 
   try {
-    const parsed = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`);
-    return parsed.hostname;
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+    const parsed = new URL(withScheme);
+    // Read the port through a non-special scheme: http/https URLs drop their
+    // default port, so "proxy:80" would otherwise fall back to the Port field.
+    // Backslashes are turned into "/" to match how http URLs parse them.
+    const port = Number(new URL(withScheme.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "ccr://").replace(/\\/g, "/")).port);
+    return {
+      host: parsed.hostname.replace(/^\[(.*)]$/, "$1"),
+      port: port >= 1 ? port : undefined
+    };
   } catch {
-    return trimmed
-      .replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
-      .replace(/\/.*$/, "")
-      .replace(/^\[(.*)]$/, "$1");
+    return {
+      host: trimmed
+        .replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
+        .replace(/\/.*$/, "")
+        .replace(/^\[(.*)]$/, "$1")
+    };
   }
 }
 
