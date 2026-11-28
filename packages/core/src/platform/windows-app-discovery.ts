@@ -4,6 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { windowsSystemCommand } from "@ccr/core/platform/windows-system";
 
+// Discovery runs synchronously on the main thread, so a stuck PowerShell or where.exe must not block it (#1576).
+const WINDOWS_DISCOVERY_SUBPROCESS_TIMEOUT_MS = 5_000;
+
 export type WindowsDesktopAppDiscoveryOptions = {
   appDirs: string[];
   exeNames: string[];
@@ -96,7 +99,8 @@ function windowsShortcutTargetCandidates(options: WindowsDesktopAppDiscoveryOpti
     script
   ], {
     encoding: "utf8",
-    windowsHide: true
+    windowsHide: true,
+    timeout: WINDOWS_DISCOVERY_SUBPROCESS_TIMEOUT_MS
   });
   if (result.status !== 0) {
     return [];
@@ -246,7 +250,8 @@ function windowsAppxPackageInstallLocations(packageKeywords: string[]): string[]
     script
   ], {
     encoding: "utf8",
-    windowsHide: true
+    windowsHide: true,
+    timeout: WINDOWS_DISCOVERY_SUBPROCESS_TIMEOUT_MS
   });
   if (result.status !== 0) {
     return [];
@@ -281,7 +286,8 @@ function windowsWhereCandidates(names: string[]): string[] {
   for (const name of names) {
     const result = spawnSync(windowsSystemCommand("where.exe"), [name], {
       encoding: "utf8",
-      windowsHide: true
+      windowsHide: true,
+      timeout: WINDOWS_DISCOVERY_SUBPROCESS_TIMEOUT_MS
     });
     if (result.status !== 0) {
       continue;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import { createAppInfoPathReader } from "@ccr/core/agents/app-info-paths.ts";
 import { findInstalledCodexAppExecutable } from "@ccr/core/agents/codex/app-launch.ts";
@@ -48,4 +49,32 @@ test("#1776 Windows apps in standard locations are found without starting PowerS
   assert.match(findInstalledCodexAppExecutable().executable, /ChatGPT\.exe$/);
   assert.match(findInstalledOpenCodeAppExecutable().executable, /OpenCode\.exe$/);
   assert.equal(spawn.mock.callCount(), 0);
+});
+
+test("#1576 Windows app discovery subprocesses have a timeout and a timed-out child is treated as not found", (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  const partialOutput = path.resolve("partial-output", "ChatGPT.exe");
+  t.mock.method(fs, "statSync", (file) => {
+    if (String(file) === partialOutput) {
+      return { isDirectory: () => false, isFile: () => true };
+    }
+    throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+  });
+  t.mock.method(fs, "readdirSync", () => []);
+  t.mock.method(fs, "existsSync", (file) => String(file) === partialOutput);
+  const spawn = t.mock.method(childProcess, "spawnSync", () => ({
+    status: null,
+    signal: "SIGTERM",
+    error: Object.assign(new Error("spawnSync ETIMEDOUT"), { code: "ETIMEDOUT" }),
+    stdout: `${partialOutput}\r\n`
+  }));
+  assert.equal(findInstalledCodexAppExecutable().executable, undefined);
+  const calls = spawn.mock.calls.map((call) => ({ command: String(call.arguments[0]), timeout: call.arguments[2]?.timeout }));
+  assert.equal(calls.filter((call) => /powershell\.exe$/i.test(call.command)).length, 2);
+  assert.ok(calls.some((call) => /where\.exe$/i.test(call.command)));
+  for (const call of calls) {
+    assert.ok(Number.isFinite(call.timeout) && call.timeout > 0, `${call.command} has no positive timeout`);
+  }
 });
