@@ -182,7 +182,10 @@ function monitorGatewayConfigAcceptance(child: ChildProcess): {
     };
     const acceptanceTimeoutMs = gatewayConfigAcceptanceTimeoutMs();
     const timer = setTimeout(() => {
-      finish(new Error(`Core gateway did not accept runtime config within ${acceptanceTimeoutMs}ms. Set CCR_GATEWAY_CONFIG_TIMEOUT_MS to raise this limit.`));
+      finish(new Error(appendGatewayChildOutput(
+        child,
+        `Core gateway did not accept runtime config within ${acceptanceTimeoutMs}ms. Set CCR_GATEWAY_CONFIG_TIMEOUT_MS to raise this limit.`
+      )));
     }, acceptanceTimeoutMs);
     rejectAcceptance = (error) => finish(error);
     child.on("message", onMessage);
