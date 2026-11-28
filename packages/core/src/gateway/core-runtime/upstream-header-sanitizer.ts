@@ -10,6 +10,7 @@ import {
   normalizeDeepSeekCacheUsageStream
 } from "@ccr/core/gateway/features/opencode-cache-usage";
 import { sdkCompatibleTokenHeaderNames } from "@ccr/core/gateway/internal/shared";
+import { isGoogleAiStudioApiKey } from "@ccr/core/providers/google-api-key";
 
 type UpstreamRequest = {
   body: unknown;
@@ -329,7 +330,7 @@ export function createGatewayPlugin() {
             // Invalid URLs are reported by the upstream transport.
           }
         }
-        if (apiKey?.startsWith("AIza") && /^gemini(?:_|$)/.test(input.targetProviderConfig?.type ?? "")) {
+        if (apiKey && isGoogleAiStudioApiKey(apiKey) && /^gemini(?:_|$)/.test(input.targetProviderConfig?.type ?? "")) {
           try {
             const url = new URL(upstreamRequest.url);
             if (url.hostname === "generativelanguage.googleapis.com") {

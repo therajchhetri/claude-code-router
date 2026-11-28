@@ -32,6 +32,37 @@ test("#1778 Gemini probe does not present an AI Studio API key as an OAuth beare
   }
 });
 
+test("#1663 Gemini probe does not present an AI Studio AQ. API key as an OAuth bearer token", async (t) => {
+  const previousFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url: String(url), headers: new Headers(init.headers) });
+    return new Response(JSON.stringify({ error: { message: "Missing contents" } }), { status: 400 });
+  };
+  t.after(() => { globalThis.fetch = previousFetch; });
+  await probeGatewayProvider({ baseUrl: "https://generativelanguage.googleapis.com", apiKey: "AQ.test-key", forceRefresh: true, mode: "protocols", protocols: ["gemini_generate_content"] });
+  assert.ok(requests.length > 0);
+  for (const request of requests) {
+    assert.equal(request.headers.get("authorization"), null);
+    assert.equal(request.headers.get("x-goog-api-key"), "AQ.test-key");
+  }
+});
+
+test("#1663 Gemini probe still sends non-API-key credentials such as OAuth tokens as bearer auth", async (t) => {
+  const previousFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url: String(url), headers: new Headers(init.headers) });
+    return new Response(JSON.stringify({ error: { message: "Missing contents" } }), { status: 400 });
+  };
+  t.after(() => { globalThis.fetch = previousFetch; });
+  await probeGatewayProvider({ baseUrl: "https://generativelanguage.googleapis.com", apiKey: "ya29.test-token", forceRefresh: true, mode: "protocols", protocols: ["gemini_generate_content"] });
+  assert.ok(requests.length > 0);
+  for (const request of requests) {
+    assert.equal(request.headers.get("authorization"), "Bearer ya29.test-token");
+  }
+});
+
 test("protocol support probe does not treat Gemini auth errors as every protocol", () => {
   const message = "HTTP 403: API key not valid. Please pass a valid API key.";
   const hints = ["gemini_generate_content"];

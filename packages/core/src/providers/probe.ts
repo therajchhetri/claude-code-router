@@ -17,6 +17,7 @@ import { codexDefaultBaseUrl, readCodexAuth } from "@ccr/core/agents/local-provi
 import { opencodeCatalogProtocolModelMap } from "@ccr/core/agents/local-providers/opencode";
 import { localAgentProviderApiKey } from "@ccr/core/agents/local-providers/shared";
 import { readClaudeCodeOauth } from "@ccr/core/agents/local-providers/service";
+import { isGoogleAiStudioApiKey } from "@ccr/core/providers/google-api-key";
 import { isLocalClaudeCodeOauthProviderPlugin, mergeAnthropicBetaValues } from "@ccr/core/providers/oauth-plugin";
 import { findProviderPresetByBaseUrl, providerApiKeySafetyIssue } from "@ccr/core/providers/presets/index";
 import { getProviderCatalogModels } from "@ccr/core/providers/model-catalog";
@@ -1564,7 +1565,7 @@ function anthropicHeaders(apiKey: string | undefined): Record<string, string> {
 function geminiHeaders(apiKey: string | undefined): Record<string, string> {
   const key = apiKeyCredentialValue(apiKey);
   return {
-    ...(key?.startsWith("AIza") ? {} : authorizationHeaders(apiKey)),
+    ...(isGoogleAiStudioApiKey(key) ? {} : authorizationHeaders(apiKey)),
     ...(key ? { "x-goog-api-key": key } : {})
   };
 }
