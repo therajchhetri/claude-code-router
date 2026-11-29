@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
 import test from "node:test";
 import {
   isProfileAppMainProcessCommandForTest,
-  isProfileAppRunningWithProbeForTest
+  isProfileAppRunningWithProbeForTest,
+  windowsProfileAppMainPidForTest
 } from "@ccr/core/profiles/launch-service.ts";
 
 const userDataDir = "/Users/example/.claude-code-router/profiles/codex/codex/.claude-code-router/codex-app-user-data/codex";
@@ -72,4 +74,38 @@ test("profile app liveness uses process discovery for launcher pids", () => {
   assert.equal(running, false);
   assert.equal(pidChecks, 0);
   assert.equal(discoveryCalls, 1);
+});
+
+function windowsProfileLookup(t, powershellResult) {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  const lookups = [];
+  t.mock.method(childProcess, "spawnSync", (_command, args, options) => {
+    lookups.push({ args, options });
+    return powershellResult;
+  });
+  const pid = windowsProfileAppMainPidForTest("C:\\Users\\example\\codex-app-user-data\\codex");
+  return { lookups, pid };
+}
+
+test("#1576 Windows profile app lookup bounds PowerShell with a timeout and still finds the main pid", (t) => {
+  const { lookups, pid } = windowsProfileLookup(t, { status: 0, stdout: "1234\n", stderr: "" });
+  assert.equal(lookups.length, 1);
+  assert.ok(lookups[0].args.some((arg) => String(arg).includes("Get-CimInstance Win32_Process")));
+  const { timeout } = lookups[0].options;
+  assert.ok(Number.isFinite(timeout) && timeout > 0, `expected a positive timeout, got ${timeout}`);
+  assert.equal(pid, 1234);
+});
+
+test("#1576 Windows profile app lookup treats a timed-out PowerShell as not running and ignores partial output", (t) => {
+  const { lookups, pid } = windowsProfileLookup(t, {
+    error: Object.assign(new Error("spawnSync powershell.exe ETIMEDOUT"), { code: "ETIMEDOUT" }),
+    signal: "SIGTERM",
+    status: null,
+    stderr: "",
+    stdout: "1234\n"
+  });
+  assert.equal(lookups.length, 1);
+  assert.equal(pid, undefined);
 });

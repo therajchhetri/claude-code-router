@@ -7,6 +7,10 @@ import { normalizeWindowsDesktopAppCandidate, windowsDesktopAppCandidates } from
 import { windowsSystemCommand } from "@ccr/core/platform/windows-system";
 import type { ProfileConfig } from "@ccr/core/contracts/app";
 
+// This PowerShell lookup runs synchronously on the Electron main thread, so a hung WMI query must not freeze the app indefinitely (#1576).
+// Same 10s limit as the profile app lookup in profiles/launch-service.ts.
+const WINDOWS_PROCESS_LOOKUP_TIMEOUT_MS = 10_000;
+
 export type OpenCodeAppLookupResult = {
   checked: string[];
   executable?: string;
@@ -267,7 +271,8 @@ function findWindowsExecutablePid(executable: string): number | undefined {
     ], {
       encoding: "utf8",
       maxBuffer: 1024 * 1024,
-      windowsHide: true
+      windowsHide: true,
+      timeout: WINDOWS_PROCESS_LOOKUP_TIMEOUT_MS
     });
     if (result.error || result.status !== 0) {
       return undefined;

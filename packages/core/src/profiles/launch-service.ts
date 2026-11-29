@@ -25,6 +25,10 @@ import { applyProfileConfig, cleanupGeneratedBinBackups } from "@ccr/core/profil
 import { isDesktopAppRuntime } from "@ccr/core/runtime/desktop-app";
 import { windowsEnvironmentChangedPowerShellLines, windowsSystemCommand } from "@ccr/core/platform/windows-system";
 
+// This PowerShell lookup runs synchronously on the Electron main thread, so a hung WMI query must not freeze the app indefinitely (#1576).
+// 10s leaves room for a slow cold PowerShell start, so the 2s running-app monitor does not drop a live app.
+const WINDOWS_PROCESS_LOOKUP_TIMEOUT_MS = 10_000;
+
 const ccrPathBlockStart = "# >>> Claude Code Router CLI >>>";
 const ccrPathBlockEnd = "# <<< Claude Code Router CLI <<<";
 export const desktopCliCommandName = "ccr-app";
@@ -1152,6 +1156,10 @@ export function isProfileAppMainProcessCommandForTest(command: string, userDataD
   return isProfileAppMainProcessCommand(command, normalizeProcessPath(userDataDir));
 }
 
+export function windowsProfileAppMainPidForTest(userDataDir: string): number | undefined {
+  return windowsProfileAppMainPid(normalizeProcessPath(userDataDir));
+}
+
 function normalizeProcessPath(value: string): string {
   return process.platform === "win32" ? value.replace(/\\/g, "/").toLowerCase() : value;
 }
@@ -1183,7 +1191,8 @@ function windowsProfileAppMainPid(marker: string): number | undefined {
     ], {
       encoding: "utf8",
       maxBuffer: 1024 * 1024,
-      windowsHide: true
+      windowsHide: true,
+      timeout: WINDOWS_PROCESS_LOOKUP_TIMEOUT_MS
     });
     if (result.error || result.status !== 0) {
       return undefined;

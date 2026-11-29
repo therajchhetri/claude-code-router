@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import childProcess from "node:child_process";
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -11,6 +12,7 @@ import {
 } from "@ccr/core/agents/opencode/profile-config.ts";
 import {
   findInstalledOpenCodeAppExecutable,
+  findRunningOpenCodeAppPid,
   openCodeAppLaunchSignature,
   openCodeAppLaunchArgs,
   openCodeDesktopCommandNames
@@ -243,4 +245,47 @@ test("OpenCode App discovery accepts an explicit macOS bundle or executable", { 
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+// Runs findRunningOpenCodeAppPid as win32 with the filesystem probes and the PowerShell
+// process lookup mocked, so no real process or PowerShell is started.
+function openCodeWindowsPidLookup(t, powershellResult) {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  t.mock.method(fs, "statSync", (file) => ({
+    isDirectory: () => false,
+    isFile: () => /[\\/]OpenCode\.exe$/.test(String(file))
+  }));
+  t.mock.method(fs, "existsSync", () => true);
+  const lookups = [];
+  t.mock.method(childProcess, "spawnSync", (_command, args, options) => {
+    if (!Array.isArray(args) || !args.some((arg) => String(arg).includes("Get-CimInstance Win32_Process"))) {
+      return { status: 0, stdout: "", stderr: "" };
+    }
+    lookups.push({ options });
+    return powershellResult;
+  });
+  const pid = findRunningOpenCodeAppPid("/opt/OpenCode/OpenCode.exe");
+  return { lookups, pid };
+}
+
+test("#1576 OpenCode Windows process lookup bounds PowerShell with a timeout and still returns the pid", (t) => {
+  const { lookups, pid } = openCodeWindowsPidLookup(t, { status: 0, stdout: "1234\n", stderr: "" });
+  assert.equal(lookups.length, 1);
+  const { timeout } = lookups[0].options;
+  assert.ok(Number.isFinite(timeout) && timeout > 0, `expected a positive timeout, got ${timeout}`);
+  assert.equal(pid, 1234);
+});
+
+test("#1576 OpenCode Windows process lookup treats a timed-out PowerShell as not running and ignores partial output", (t) => {
+  const { lookups, pid } = openCodeWindowsPidLookup(t, {
+    error: Object.assign(new Error("spawnSync powershell.exe ETIMEDOUT"), { code: "ETIMEDOUT" }),
+    signal: "SIGTERM",
+    status: null,
+    stderr: "",
+    stdout: "1234\n"
+  });
+  assert.equal(lookups.length, 1);
+  assert.equal(pid, undefined);
 });
