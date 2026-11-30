@@ -114,6 +114,8 @@ test("core plugin Codex bridge stream hook survives an upstream reset", options,
 
 test("gateway pipeline closes the client response when the upstream resets mid-stream", options, async () => {
   const config = createDefaultAppConfig();
+  // A positive API_TIMEOUT_MS sends the core hop through the bundled undici fetch, which skips this mock.
+  config.API_TIMEOUT_MS = 0;
   config.observability.requestLogs = false;
   config.contextArchive.enabled = false;
   const pipeline = new GatewayRequestPipeline({

@@ -580,6 +580,8 @@ test("model-chain fallback rebuilds every protocol attempt from the canonical re
 
 test("model-chain fallback refreshes the routed model before core gateway resolution", async () => {
   const config = createDefaultAppConfig();
+  // A positive API_TIMEOUT_MS sends the core hop through the bundled undici fetch, which skips this mock.
+  config.API_TIMEOUT_MS = 0;
   config.Providers = [
     {
       api_base_url: "https://primary.example/v1/chat/completions",

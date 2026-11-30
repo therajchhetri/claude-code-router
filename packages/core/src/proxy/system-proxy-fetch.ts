@@ -1,4 +1,4 @@
-import { ProxyAgent, type Dispatcher } from "undici";
+import { Agent, ProxyAgent, fetch as undiciFetch, type Dispatcher } from "undici";
 import { loadAppConfig } from "@ccr/core/config/config";
 import {
   customUpstreamProxyFromConfig,
@@ -14,6 +14,11 @@ type FetchInitWithDispatcher = RequestInit & {
   dispatcher?: Dispatcher;
 };
 
+export type FetchWithSystemProxyOptions = {
+  /** Applied as undici headersTimeout/bodyTimeout on direct (non-proxied) requests. */
+  timeoutMs?: number;
+};
+
 type SystemProxyCache = {
   expiresAt: number;
   managedEndpointUrl: string;
@@ -24,25 +29,55 @@ const proxyRefreshIntervalMs = 30 * 1000;
 const fallbackManagedEndpointUrl = "http://127.0.0.1:65535";
 
 const proxyDispatchers = new Map<string, Dispatcher>();
+const timeoutDispatchers = new Map<number, Dispatcher>();
 
 let systemProxyCache: SystemProxyCache | undefined;
 let systemProxyReadPromise: Promise<SystemProxyCache> | undefined;
 
-export async function fetchWithSystemProxy(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export async function fetchWithSystemProxy(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  options?: FetchWithSystemProxyOptions
+): Promise<Response> {
   const url = requestUrl(input);
   if (!url || !isHttpUrl(url) || shouldBypassProxy(url)) {
-    return fetch(input, init);
+    return directFetch(input, init, options);
   }
 
   const proxyUrl = await configuredProxyUrlForRequest(url);
   if (!proxyUrl) {
-    return fetch(input, init);
+    return directFetch(input, init, options);
   }
 
   return fetch(input, {
     ...init,
     dispatcher: proxyDispatcher(proxyUrl)
   } as FetchInitWithDispatcher);
+}
+
+function directFetch(input: RequestInfo | URL, init?: RequestInit, options?: FetchWithSystemProxyOptions): Promise<Response> {
+  const timeoutMs = Math.trunc(options?.timeoutMs ?? 0);
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return fetch(input, init);
+  }
+  // The Agent comes from the bundled undici, so it must be paired with that
+  // module's own fetch: Node's built-in fetch may be a different undici major
+  // and rejects a foreign dispatcher (UND_ERR_INVALID_ARG). The managed core
+  // child applies the same pairing in gatewayFetchPreloadScript.
+  return undiciFetch(
+    input as Parameters<typeof undiciFetch>[0],
+    { ...init, dispatcher: timeoutDispatcher(timeoutMs) } as Parameters<typeof undiciFetch>[1]
+  ) as unknown as Promise<Response>;
+}
+
+function timeoutDispatcher(timeoutMs: number): Dispatcher {
+  const existing = timeoutDispatchers.get(timeoutMs);
+  if (existing) {
+    return existing;
+  }
+  const dispatcher = new Agent({ headersTimeout: timeoutMs, bodyTimeout: timeoutMs });
+  timeoutDispatchers.set(timeoutMs, dispatcher);
+  return dispatcher;
 }
 
 export function readEnvProxyUrl(): string | undefined {

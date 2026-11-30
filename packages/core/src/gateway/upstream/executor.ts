@@ -494,7 +494,7 @@ export async function fetchUpstreamWithFallback(input: {
         headers: upstreamHeaders,
         method: input.method,
         signal: input.signal
-      });
+      }, { timeoutMs: Number(input.config.API_TIMEOUT_MS) });
 
       if (hasNextAttempt && shouldFallbackAfterStatus(response.status, fallbackMode)) {
         const delayMs = retryDelayAfterStatus(response.headers, failedAttempts.length);
